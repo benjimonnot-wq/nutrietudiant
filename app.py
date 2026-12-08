@@ -2,16 +2,18 @@
 NutriEtudiant — questionnaire alimentation pour les étudiants de l'UTC.
 
 Fonctionnement :
-  - une question par écran, avec barre d'avancement ;
-  - aucun score ni aucune note : chaque réponse peut simplement "ouvrir" un thème ;
+  - une question par écran, avec barre d'avancement et retour en arrière ;
+  - questions à choix unique ou à choix multiples ;
+  - une question peut être sautée selon une réponse précédente (ex. : café) ;
+  - aucun score ni aucune note : une réponse peut simplement "ouvrir" un thème ;
   - à la fin seulement, un écran de recommandations regroupées par thème
     (conseils concrets + liens fiables).
 
 Structure du fichier :
   1. PARAMÈTRES
   2. THÈMES      : conseils et liens affichés à la fin
-  3. QUESTIONS   : vos 30 questions et les thèmes ouverts par chaque réponse
-  4. LOGIQUE     : choix des thèmes à afficher, enregistrement des réponses
+  3. QUESTIONS   : les 31 questions et les thèmes ouverts par chaque réponse
+  4. LOGIQUE     : navigation, choix des thèmes, enregistrement des réponses
   5. ÉCRANS      : accueil, questions, recommandations, espace équipe
 """
 
@@ -27,6 +29,7 @@ import streamlit as st
 # =============================================================================
 ADMIN_CODE = "utc-alim-2026"   # code de l'espace équipe : à changer avant diffusion
 RESPONSES_FILE = "reponses.csv"
+SEPARATEUR = " | "             # sépare les réponses multiples dans le CSV
 
 st.set_page_config(page_title="NutriEtudiant", page_icon="🍎", layout="centered")
 
@@ -43,7 +46,7 @@ THEMES = {
         "conseils": [
             "Il n'est pas obligatoire si tu n'as pas faim, mais il aide à éviter le coup de barre de fin de matinée.",
             "Une base simple : un produit céréalier (pain, flocons d'avoine), un produit laitier et un fruit.",
-            "Version express : flocons d'avoine + yaourt + fruit, préparés la veille dans un pot.",
+            "Version express : flocons d'avoine, yaourt et fruit, préparés la veille dans un pot.",
         ],
         "liens": [
             ("Composer un petit-déjeuner équilibré (Vidal)",
@@ -56,8 +59,8 @@ THEMES = {
     "hydratation": {
         "titre": "💧 Hydratation",
         "conseils": [
-            "L'eau est la seule boisson indispensable : environ 1,5 L par jour, plus en cas de sport ou de chaleur.",
-            "Garde une gourde sur toi en cours et pendant tes révisions.",
+            "L'eau est la seule boisson indispensable : environ 1,5 L par jour, davantage en cas de sport ou de chaleur.",
+            "Garde une gourde sur toi en cours, pendant tes révisions et au sport.",
             "La soif arrive tard : bois régulièrement sans attendre d'avoir soif.",
         ],
         "liens": [
@@ -70,7 +73,7 @@ THEMES = {
         "titre": "🥤 Sodas, café et boissons énergisantes",
         "conseils": [
             "Les boissons sucrées sont à limiter : au plus un verre par jour.",
-            "Le café reste raisonnable jusqu'à 3 ou 4 tasses par jour ; évite-le en fin de journée pour bien dormir.",
+            "Au-delà de 3 à 4 cafés par jour, la caféine peut nuire au sommeil et à la concentration ; évite-la en fin de journée.",
             "Les boissons énergisantes sont très riches en caféine et en sucre : à éviter pendant les révisions et à ne jamais mélanger avec de l'alcool.",
         ],
         "liens": [
@@ -98,7 +101,7 @@ THEMES = {
     "proteines": {
         "titre": "🍳 Protéines et légumineuses",
         "conseils": [
-            "Alterne : œufs, poisson, viande blanche, produits laitiers, tofu, légumineuses.",
+            "Alterne : œufs, poisson, volaille, produits laitiers, tofu, légumineuses.",
             "Repères : viande rouge environ 500 g maximum par semaine, charcuterie 150 g maximum par semaine.",
             "Légumineuses (lentilles, pois chiches, haricots) au moins 2 fois par semaine : pas chères, rassasiantes, prêtes en 5 min en conserve.",
         ],
@@ -111,8 +114,8 @@ THEMES = {
     "feculents": {
         "titre": "🍝 Féculents",
         "conseils": [
-            "Les féculents ne font pas grossir en soi : ce sont ta principale source d'énergie, le cerveau fonctionne au glucose.",
-            "Un féculent à chaque repas, dont au moins un complet par jour (pain complet, riz complet, pâtes complètes, quinoa).",
+            "Les féculents ne font pas grossir en soi : ce sont ta principale source d'énergie, et le cerveau fonctionne au glucose.",
+            "Un féculent à chaque repas, dont au moins un complet par jour (pain complet, riz complet, pâtes complètes, flocons d'avoine).",
             "Les versions complètes rassasient plus longtemps et donnent une énergie plus régulière.",
         ],
         "liens": [
@@ -152,7 +155,7 @@ THEMES = {
         "titre": "🧂 Sel et produits ultra-transformés",
         "conseils": [
             "Le sel vient surtout des produits industriels : plats préparés, chips, charcuterie, pain, fromages. L'OMS recommande moins de 5 g par jour.",
-            "Les plats ultra-transformés sont souvent plus gras, sucrés et salés : garde-les pour dépanner.",
+            "Les plats tout prêts et le fast-food sont souvent plus gras, sucrés et salés : garde-les pour dépanner.",
             "Goûte avant de saler, et remplace une partie du sel par des épices et des herbes.",
         ],
         "liens": [
@@ -186,7 +189,7 @@ THEMES = {
         "conseils": [
             "Sauter un repas fait baisser l'attention et pousse à grignoter plus tard.",
             "Les jours de révision, prévois un repas transportable : sandwich, salade de pâtes en boîte, wrap.",
-            "Un dîner pas trop lourd ni trop tardif aide à mieux dormir.",
+            "Un dîner pas trop copieux ni trop tardif aide à mieux dormir.",
         ],
         "liens": [
             ("Une journée rythmée par les repas (Manger Bouger)", "https://www.sante.fr/node/800439",
@@ -282,128 +285,364 @@ THEMES = {
     },
 }
 
+# Phrase affichée après « Pourquoi ce thème ? » pour expliquer l'intérêt des conseils et des liens
+BUTS = {
+    "petit_dej": "Un petit-déjeuner adapté peut t'aider à tenir jusqu'au déjeuner sans coup de barre.",
+    "hydratation": "Bien t'hydrater aide à rester concentré·e et à limiter la fatigue.",
+    "boissons": "Ces repères t'aident à garder le plaisir de ces boissons tout en limitant leurs effets sur ton sommeil et ton énergie.",
+    "fruits_legumes": "Il existe des façons simples et pas chères d'en manger un peu plus.",
+    "proteines": "Varier tes sources de protéines est bon pour ta santé, ton budget et la planète.",
+    "feculents": "Bien choisir tes féculents t'aide à avoir une énergie plus régulière dans la journée.",
+    "laitiers_graisses": "Ces aliments apportent du calcium et des bonnes graisses utiles au quotidien.",
+    "sucre_snacks": "Quelques alternatives simples peuvent te caler sans te priver.",
+    "sel_transformes": "Quelques réflexes permettent de garder ces produits pour dépanner sans qu'ils deviennent la base de tes repas.",
+    "cuisine": "Cuisiner peut être rapide et simple, même avec peu de temps ou de matériel.",
+    "rythme": "Des repas plus réguliers aident à garder ton énergie et ta concentration.",
+    "plaisir": "Prendre un peu plus de temps pour manger aide à mieux savourer et à mieux écouter ta faim.",
+    "budget": "Plusieurs solutions existent pour bien manger sans dépenser plus.",
+    "etiquettes": "Quelques repères suffisent pour comparer les produits en quelques secondes.",
+    "energie": "L'alimentation fait partie des leviers simples pour retrouver un peu d'énergie.",
+    "saison": "Manger de saison est souvent moins cher, plus goûteux et meilleur pour la planète.",
+    "complements": "L'idée est simplement de t'assurer que ce que tu prends t'est vraiment utile.",
+}
+
 # =============================================================================
 # 3. QUESTIONS
-# (texte, options, thème, ouvertures)
-# ouvertures : pour chaque option, dans l'ordre :
-#   "plus" = ouvre le thème avec toutes ses ressources
-#   "base" = ouvre le thème avec ses ressources essentielles
-#   None   = n'ouvre rien
+# Choix unique :
+#   "ouvertures" = pour chaque option, dans l'ordre :
+#       "plus" = ouvre le thème avec toutes ses ressources
+#       "base" = ouvre le thème avec ses ressources essentielles
+#       None   = n'ouvre rien
+# Choix multiples ("multiple": True) :
+#   "regle" = fonction qui reçoit la liste des réponses cochées
+#             et renvoie "plus", "base" ou None
+# "condition" (facultatif) = la question n'est posée que si la fonction renvoie True
 # =============================================================================
+
+# --- Options des questions à choix multiples (utilisées dans les règles) ---
+PROT_ROUGE = "Viande rouge (bœuf, porc, agneau)"
+PROT_VOLAILLE = "Volaille (poulet, dinde)"
+PROT_TRANSFO = "Viande transformée (nuggets, cordons bleus, saucisses, charcuterie)"
+PROT_POISSON = "Poisson ou fruits de mer"
+PROT_OEUFS = "Œufs"
+PROT_LAITIERS = "Produits laitiers (yaourt, fromage, fromage blanc)"
+PROT_LEGUMINEUSES = "Légumineuses (lentilles, pois chiches, haricots)"
+PROT_VEGETAL = "Tofu ou autres protéines végétales"
+PROT_AUCUN = "Aucun de ces aliments"
+
+FEC_PATES = "Pâtes blanches"
+FEC_RIZ = "Riz blanc"
+FEC_PAIN = "Pain blanc, baguette"
+FEC_COMPLETS = "Pâtes, riz ou pain complets"
+FEC_CEREALES = "Quinoa, boulgour, sarrasin, semoule"
+FEC_PDT = "Pommes de terre"
+FEC_AVOINE = "Flocons d'avoine"
+FEC_AUCUN = "Aucun de ces aliments"
+
+SNK_CHIPS = "Chips, biscuits apéritif"
+SNK_BONBONS = "Bonbons"
+SNK_BARRES = "Barres chocolatées, biscuits, viennoiseries"
+SNK_FRUITS = "Fruits"
+SNK_LAITIERS = "Yaourt, fromage blanc, fromage"
+SNK_COQUE = "Fruits à coque (amandes, noix, noisettes)"
+SNK_TARTINE = "Tartine, pain"
+SNK_RIEN = "Je ne mange pas entre les repas"
+
+
+# Chaque règle renvoie (niveau, raison) : la raison est affichée à l'étudiant
+# pour expliquer pourquoi le thème lui est proposé.
+def regle_proteines(coches: list):
+    sources = set(coches) - {PROT_AUCUN}
+    if len(sources) <= 1:
+        return "plus", "tu manges peu de sources de protéines différentes dans la semaine"
+    if PROT_TRANSFO in sources:
+        return "base", "tu manges de la viande transformée (nuggets, saucisses, charcuterie) chaque semaine"
+    if len(sources) == 2:
+        return "base", "tes protéines viennent surtout de deux types d'aliments"
+    return None, None
+
+
+def regle_feculents(coches: list):
+    feculents = set(coches) - {FEC_AUCUN}
+    if len(feculents) <= 1:
+        return "plus", "tu manges peu de féculents différents dans la semaine"
+    if not feculents & {FEC_COMPLETS, FEC_AVOINE}:
+        return "base", "tu ne manges pas encore de féculents complets"
+    return None, None
+
+
+def regle_grignotage(coches: list):
+    choix = set(coches) - {SNK_RIEN}
+    peu_equilibres = {SNK_CHIPS, SNK_BONBONS, SNK_BARRES}
+    if choix and choix <= peu_equilibres:
+        return "plus", "tes petites faims se règlent surtout avec des chips, des bonbons ou des barres chocolatées"
+    if choix & peu_equilibres:
+        return "base", "il t'arrive de grignoter des chips, des bonbons ou des barres chocolatées"
+    return None, None
+
+
 QUESTIONS = [
-    ("Prends-tu un petit-déjeuner le matin ?",
-     ["Jamais", "Rarement", "Souvent", "Tous les jours"],
-     "petit_dej", ["plus", "base", None, None]),
-    ("Que manges-tu principalement au petit-déjeuner ?",
-     ["Rien / Café seul", "Sucré (biscuits, céréales industrielles)", "Mixte (fruit + produit laitier/pain)",
-      "Complet (avoine, œufs, fruits, oléagineux)"],
-     "petit_dej", ["plus", "base", None, None]),
-    ("Combien d'eau bois-tu par jour ?",
-     ["Moins d'un litre", "Entre 1L et 1.5L", "Environ 2L", "Plus de 2L"],
-     "hydratation", ["plus", "base", None, None]),
-    ("Consommes-tu des boissons sucrées ou sodas ?",
-     ["Plusieurs fois par jour", "Une fois par jour", "Quelques fois par semaine", "Rarement/Jamais"],
-     "boissons", ["plus", "base", None, None]),
-    ("Bois-tu beaucoup de café ou de boissons énergisantes ?",
-     ["Oui, très souvent", "Oui, modérément", "Rarement", "Jamais"],
-     "boissons", ["plus", None, None, None]),
-    ("À quelle fréquence manges-tu des légumes ?",
-     ["Jamais/Rarement", "1 fois par jour", "2 fois par jour", "À chaque repas"],
-     "fruits_legumes", ["plus", "base", None, None]),
-    ("À quelle fréquence manges-tu des fruits frais ?",
-     ["Jamais/Rarement", "1 fois par jour", "2 fois par jour", "3 fois ou plus"],
-     "fruits_legumes", ["plus", "base", None, None]),
-    ("Préfères-tu les légumes frais ou en conserve/surgelés ?",
-     ["Uniquement conserve", "Surtout conserve", "Mixte", "Surtout frais"],
-     "fruits_legumes", ["base", None, None, None]),
-    ("Quelle est ta source principale de protéines ?",
-     ["Produits transformés (saucissons, nuggets)", "Viande rouge/Charcuterie",
-      "Mixte (Poisson, Œufs, Viande blanche)", "Légumineuses et protéines végétales"],
-     "proteines", ["plus", "base", None, None]),
-    ("Pour tes féculents, que choisis-tu ?",
-     ["Blancs (pâtes blanches, riz blanc)", "Mélange", "Complets/Intégraux (riz complet, quinoa)",
-      "Je n'en mange presque pas"],
-     "feculents", ["base", None, None, "plus"]),
-    ("À quelle fréquence manges-tu des légumineuses (lentilles, pois chiches, haricots) ?",
-     ["Jamais", "Rarement", "1 à 2 fois par semaine", "Plusieurs fois par semaine"],
-     "proteines", ["plus", "base", None, None]),
-    ("Sautes-tu souvent des repas (ex: déjeuner sauté pour réviser) ?",
-     ["Tous les jours", "Souvent", "Parfois", "Jamais"],
-     "rythme", ["plus", "base", None, None]),
-    ("Combien de repas cuisinés 'maison' fais-tu par semaine ?",
-     ["0 à 2", "3 à 5", "6 à 10", "Plus de 10"],
-     "cuisine", ["plus", "base", None, None]),
-    ("Manges-tu souvent devant un écran (PC, téléphone) ?",
-     ["Toujours", "Souvent", "Parfois", "Rarement"],
-     "plaisir", ["plus", "base", None, None]),
-    ("Prends-tu le temps de mâcher lentement ?",
-     ["Non, je mange très vite", "Parfois", "Souvent", "Toujours"],
-     "plaisir", ["plus", "base", None, None]),
-    ("À quelle fréquence manges-tu des gâteaux/bonbons ?",
-     ["Plusieurs fois par jour", "Une fois par jour", "Quelques fois par semaine", "Rarement"],
-     "sucre_snacks", ["plus", "base", None, None]),
-    ("Que manges-tu quand tu as une petite faim entre les repas ?",
-     ["Chips/Bonbons", "Barres chocolatées", "Fruits/Yaourt", "Amandes/Noix"],
-     "sucre_snacks", ["plus", "base", None, None]),
-    ("Consommes-tu des produits ultra-transformés (plats surgelés prêts à manger) ?",
-     ["Quotidiennement", "3-4 fois par semaine", "1-2 fois par semaine", "Rarement"],
-     "sel_transformes", ["plus", "base", None, None]),
-    ("Est-ce que ton budget influence fortement la qualité de tes achats ?",
-     ["Oui, je mange mal car c'est moins cher", "Oui, mais j'essaie de choisir le meilleur", "Un peu",
-      "Non, pas du tout"],
-     "budget", ["plus", "base", None, None]),
-    ("Sais-tu lire les étiquettes nutritionnelles (Nutri-Score, etc.) ?",
-     ["Non, je ne regarde pas", "Je regarde sans comprendre", "Je comprends les bases", "Je analyse tout"],
-     "etiquettes", ["plus", "base", None, None]),
-    ("Ressens-tu des coups de barre l'après-midi ?",
-     ["Systématiquement", "Souvent", "Parfois", "Rarement"],
-     "energie", ["plus", "base", None, None]),
-    ("Comment évaluerais-tu ton niveau d'énergie global ?",
-     ["Très bas", "Bas", "Moyen", "Élevé"],
-     "energie", ["plus", "base", None, None]),
-    ("Consommes-tu des produits laitiers ou alternatives enrichies en calcium ?",
-     ["Jamais", "Rarement", "Souvent", "Tous les jours"],
-     "laitiers_graisses", ["plus", "base", None, None]),
-    ("Manges-tu des graisses saines (avocat, huile d'olive, noix) ?",
-     ["Jamais", "Rarement", "Souvent", "Tous les jours"],
-     "laitiers_graisses", ["plus", "base", None, None]),
-    ("Consommes-tu assez de sel (plats industriels, chips) ?",
-     ["Beaucoup trop", "Plutôt beaucoup", "Modérément", "Très peu"],
-     "sel_transformes", ["plus", "base", None, None]),
-    ("Est-ce que tu manges des fruits de saison ?",
-     ["Je ne sais pas ce que c'est", "Rarement", "Souvent", "Toujours"],
-     "saison", ["plus", "base", None, None]),
-    ("Prends-tu des compléments alimentaires sans avis médical ?",
-     ["Oui, beaucoup", "Oui, un peu", "Rarement", "Jamais"],
-     "complements", ["plus", "base", None, None]),
-    ("Te sens-tu satisfait de ton alimentation actuelle ?",
-     ["Pas du tout", "Plutôt non", "Plutôt oui", "Tout à fait"],
-     "plaisir", ["plus", "base", None, None]),
-    ("Bois-tu assez d'eau lors de tes séances de sport ou d'études ?",
-     ["Non, j'oublie", "Parfois", "Souvent", "Oui, toujours"],
-     "hydratation", ["plus", "base", None, None]),
-    ("Manges-tu un dîner léger pour mieux dormir ?",
-     ["Jamais", "Rarement", "Souvent", "Toujours"],
-     "rythme", ["base", None, None, None]),
+    {"id": "Q1", "texte": "Prends-tu un petit-déjeuner le matin ?",
+     "options": ["Jamais", "Rarement", "Souvent", "Tous les jours"],
+     "theme": "petit_dej", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q2", "texte": "Que manges-tu principalement au petit-déjeuner ?",
+     "options": ["Rien ou café seul",
+                 "Sucré (biscuits, viennoiseries, céréales industrielles)",
+                 "Seulement un produit laitier (lait, yaourt, fromage blanc)",
+                 "Seulement du salé (œufs, jambon, fromage)",
+                 "Mixte (pain ou céréales + produit laitier ou fruit)",
+                 "Complet (avoine, œufs, fruits, oléagineux)"],
+     "theme": "petit_dej", "ouvertures": ["plus", "base", "base", "base", None, None]},
+
+    {"id": "Q3", "texte": "Combien d'eau bois-tu par jour ?",
+     "options": ["Moins d'un litre", "Entre 1 L et 1,5 L", "Environ 2 L", "Plus de 2 L"],
+     "theme": "hydratation", "ouvertures": ["plus", None, None, None]},
+
+    {"id": "Q4", "texte": "Consommes-tu des boissons sucrées ou des sodas ?",
+     "options": ["Plusieurs fois par jour", "Une fois par jour", "Quelques fois par semaine", "Rarement ou jamais"],
+     "theme": "boissons", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q5", "texte": "Bois-tu du café ou des boissons énergisantes ?",
+     "options": ["Oui", "Non, rarement ou jamais"],
+     "theme": "boissons", "ouvertures": [None, None]},
+
+    {"id": "Q6", "texte": "Combien de cafés ou de boissons énergisantes bois-tu par jour, au total ?",
+     "options": ["Moins d'un par jour", "1 à 2 par jour", "3 à 4 par jour", "Plus de 4 par jour"],
+     "theme": "boissons", "ouvertures": [None, None, "base", "plus"],
+     "condition": lambda r: r.get("Q5") == "Oui"},
+
+    {"id": "Q7", "texte": "À quelle fréquence manges-tu des légumes ?",
+     "options": ["Jamais ou rarement", "1 fois par jour", "2 fois par jour", "À chaque repas"],
+     "theme": "fruits_legumes", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q8", "texte": "À quelle fréquence manges-tu des fruits frais ?",
+     "options": ["Jamais ou rarement", "1 fois par jour", "2 fois par jour", "3 fois ou plus"],
+     "theme": "fruits_legumes", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q9", "texte": "Sous quelle forme manges-tu le plus souvent tes légumes ?",
+     "options": ["Je n'en mange presque pas",
+                 "Dans des plats tout prêts (pizza, lasagnes, poêlées préparées)",
+                 "En conserve", "Surgelés", "Frais",
+                 "Un peu de tout (frais, surgelés, conserves)"],
+     "theme": "fruits_legumes", "ouvertures": ["plus", "base", None, None, None, None]},
+
+    {"id": "Q10", "texte": "Parmi ces aliments, lesquels manges-tu au moins une fois par semaine ?",
+     "multiple": True,
+     "options": [PROT_ROUGE, PROT_VOLAILLE, PROT_TRANSFO, PROT_POISSON, PROT_OEUFS,
+                 PROT_LAITIERS, PROT_LEGUMINEUSES, PROT_VEGETAL, PROT_AUCUN],
+     "theme": "proteines", "regle": regle_proteines},
+
+    {"id": "Q11", "texte": "Parmi ces féculents, lesquels manges-tu au moins une fois par semaine ?",
+     "multiple": True,
+     "options": [FEC_PATES, FEC_RIZ, FEC_PAIN, FEC_COMPLETS, FEC_CEREALES, FEC_PDT, FEC_AVOINE, FEC_AUCUN],
+     "theme": "feculents", "regle": regle_feculents},
+
+    {"id": "Q12", "texte": "À quelle fréquence manges-tu des légumineuses (lentilles, pois chiches, haricots) ?",
+     "options": ["Jamais", "Rarement", "1 à 2 fois par semaine", "Plusieurs fois par semaine"],
+     "theme": "proteines", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q13", "texte": "Sautes-tu souvent des repas (ex. : déjeuner sauté pour réviser) ?",
+     "options": ["Tous les jours", "Souvent", "Parfois", "Jamais"],
+     "theme": "rythme", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q14", "texte": "Combien de repas cuisinés « maison » fais-tu par semaine ?",
+     "options": ["0 à 2", "3 à 5", "6 à 10", "Plus de 10"],
+     "theme": "cuisine", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q15", "texte": "Manges-tu souvent devant un écran (ordinateur, téléphone) ?",
+     "options": ["Toujours", "Souvent", "Parfois", "Rarement"],
+     "theme": "plaisir", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q16", "texte": "Prends-tu le temps de mâcher lentement ?",
+     "options": ["Non, je mange très vite", "Parfois", "Souvent", "Toujours"],
+     "theme": "plaisir", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q17", "texte": "À quelle fréquence manges-tu des gâteaux ou des bonbons ?",
+     "options": ["Plusieurs fois par jour", "Une fois par jour", "Quelques fois par semaine", "Rarement", "Jamais"],
+     "theme": "sucre_snacks", "ouvertures": ["plus", "base", None, None, None]},
+
+    {"id": "Q18", "texte": "Que manges-tu quand tu as une petite faim entre les repas ?",
+     "multiple": True,
+     "options": [SNK_CHIPS, SNK_BONBONS, SNK_BARRES, SNK_FRUITS, SNK_LAITIERS, SNK_COQUE, SNK_TARTINE, SNK_RIEN],
+     "theme": "sucre_snacks", "regle": regle_grignotage},
+
+    {"id": "Q19", "texte": "À quelle fréquence manges-tu des plats tout prêts ou du fast-food ?",
+     "aide": "Plats préparés du commerce, pizzas surgelées, nuggets, burgers, kebabs…",
+     "options": ["Tous les jours", "3 à 4 fois par semaine", "1 à 2 fois par semaine",
+                 "Moins d'une fois par semaine", "Jamais"],
+     "theme": "sel_transformes", "ouvertures": ["plus", "base", None, None, None]},
+
+    {"id": "Q20", "texte": "Est-ce que ton budget influence fortement la qualité de tes achats ?",
+     "options": ["Oui, je mange mal car c'est moins cher", "Oui, mais j'essaie de choisir le meilleur",
+                 "Un peu", "Non, pas du tout"],
+     "theme": "budget", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q21", "texte": "Sais-tu lire les étiquettes nutritionnelles (Nutri-Score, etc.) ?",
+     "options": ["Non, je ne regarde pas", "Je regarde sans comprendre", "Je comprends les bases", "J'analyse tout"],
+     "theme": "etiquettes", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q22", "texte": "Ressens-tu des coups de barre l'après-midi ?",
+     "options": ["Systématiquement", "Souvent", "Parfois", "Rarement"],
+     "theme": "energie", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q23", "texte": "Comment évaluerais-tu ton niveau d'énergie global ?",
+     "options": ["Très bas", "Bas", "Moyen", "Élevé"],
+     "theme": "energie", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q24", "texte": "Consommes-tu des produits laitiers ou des alternatives enrichies en calcium ?",
+     "options": ["Jamais", "Rarement", "Souvent", "Tous les jours"],
+     "theme": "laitiers_graisses", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q25", "texte": "Manges-tu des graisses saines (avocat, huile d'olive, noix) ?",
+     "options": ["Jamais", "Rarement", "Souvent", "Tous les jours"],
+     "theme": "laitiers_graisses", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q26", "texte": "À quelle fréquence manges-tu des aliments considérés comme trop salés ?",
+     "aide": "Chips, biscuits apéritif, charcuterie, plats industriels, sauces, sel ajouté dans l'assiette…",
+     "options": ["Plusieurs fois par jour", "Une fois par jour", "Quelques fois par semaine", "Rarement ou jamais"],
+     "theme": "sel_transformes", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q27", "texte": "Est-ce que tu manges des fruits et légumes de saison ?",
+     "options": ["Je ne sais pas ce que c'est", "Rarement", "Souvent", "Toujours"],
+     "theme": "saison", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q28", "texte": "Prends-tu des compléments alimentaires sans avis médical ?",
+     "options": ["Oui, beaucoup", "Oui, un peu", "Rarement", "Jamais"],
+     "theme": "complements", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q29", "texte": "Te sens-tu satisfait·e de ton alimentation actuelle ?",
+     "options": ["Pas du tout", "Plutôt non", "Plutôt oui", "Tout à fait"],
+     "theme": "plaisir", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q30", "texte": "As-tu de l'eau avec toi (gourde, bouteille) pendant tes cours, tes révisions ou tes séances de sport ?",
+     "options": ["Jamais", "Rarement", "Souvent", "Toujours"],
+     "theme": "hydratation", "ouvertures": ["plus", "base", None, None]},
+
+    {"id": "Q31", "texte": "Comment est ton dîner en général ?",
+     "options": ["Je saute souvent le dîner", "Très copieux ou pris très tard (après 22 h)",
+                 "Normal, à une heure régulière", "Plutôt léger"],
+     "theme": "rythme", "ouvertures": ["plus", "base", None, None]},
 ]
+
+# Pour les questions à choix unique : pour chaque option, dans l'ordre,
+# la phrase qui explique à l'étudiant pourquoi on lui propose le thème
+# (None si l'option n'ouvre rien). Formulée sans jugement, après « Tu nous as dit que ».
+RAISONS = {
+    "Q1": ["tu ne prends jamais de petit-déjeuner", "tu prends rarement un petit-déjeuner", None, None],
+    "Q2": ["tu ne prends rien ou seulement un café le matin", "ton petit-déjeuner est surtout sucré",
+           "ton petit-déjeuner se limite à un produit laitier", "ton petit-déjeuner est uniquement salé",
+           None, None],
+    "Q3": ["tu bois moins d'un litre d'eau par jour", None, None, None],
+    "Q4": ["tu bois des boissons sucrées plusieurs fois par jour", "tu bois une boisson sucrée chaque jour",
+           None, None],
+    "Q5": [None, None],
+    "Q6": [None, None, "tu bois 3 à 4 cafés ou boissons énergisantes par jour",
+           "tu bois plus de 4 cafés ou boissons énergisantes par jour"],
+    "Q7": ["tu manges rarement des légumes", "tu manges des légumes une fois par jour", None, None],
+    "Q8": ["tu manges rarement des fruits frais", "tu manges un fruit frais par jour", None, None],
+    "Q9": ["tu manges peu de légumes", "tes légumes viennent surtout de plats tout prêts",
+           None, None, None, None],
+    "Q12": ["tu ne manges jamais de légumineuses", "tu manges rarement des légumineuses", None, None],
+    "Q13": ["tu sautes un repas presque tous les jours", "tu sautes souvent des repas", None, None],
+    "Q14": ["tu cuisines 0 à 2 repas maison par semaine", "tu cuisines 3 à 5 repas maison par semaine",
+            None, None],
+    "Q15": ["tu manges toujours devant un écran", "tu manges souvent devant un écran", None, None],
+    "Q16": ["tu manges plutôt vite", "tu ne prends que parfois le temps de mâcher lentement", None, None],
+    "Q17": ["tu manges des gâteaux ou des bonbons plusieurs fois par jour",
+            "tu manges des gâteaux ou des bonbons chaque jour", None, None, None],
+    "Q19": ["tu manges des plats tout prêts ou du fast-food tous les jours",
+            "tu manges des plats tout prêts ou du fast-food 3 à 4 fois par semaine", None, None, None],
+    "Q20": ["ton budget te pousse à choisir des produits moins équilibrés",
+            "ton budget influence beaucoup tes achats", None, None],
+    "Q21": ["tu ne regardes pas les étiquettes", "tu regardes les étiquettes sans toujours savoir les lire",
+            None, None],
+    "Q22": ["tu as un coup de barre presque tous les après-midi", "tu as souvent des coups de barre l'après-midi",
+            None, None],
+    "Q23": ["tu te sens très peu en énergie", "tu te sens plutôt peu en énergie", None, None],
+    "Q24": ["tu ne consommes pas de produits laitiers ni d'alternatives enrichies en calcium",
+            "tu consommes rarement des produits laitiers", None, None],
+    "Q25": ["tu ne manges pas de graisses saines (huile d'olive, noix, avocat)",
+            "tu manges rarement des graisses saines", None, None],
+    "Q26": ["tu manges des aliments très salés plusieurs fois par jour",
+            "tu manges des aliments très salés chaque jour", None, None],
+    "Q27": ["la notion de produits de saison n'est pas encore claire pour toi",
+            "tu manges rarement des fruits et légumes de saison", None, None],
+    "Q28": ["tu prends beaucoup de compléments alimentaires sans avis médical",
+            "tu prends quelques compléments alimentaires sans avis médical", None, None],
+    "Q29": ["tu n'es pas du tout satisfait·e de ton alimentation", "tu n'es plutôt pas satisfait·e de ton alimentation",
+            None, None],
+    "Q30": ["tu n'as jamais d'eau avec toi en cours, en révision ou au sport",
+            "tu as rarement de l'eau avec toi en cours, en révision ou au sport", None, None],
+    "Q31": ["tu sautes souvent le dîner", "ton dîner est souvent copieux ou pris tard", None, None],
+}
 
 # =============================================================================
 # 4. LOGIQUE
 # =============================================================================
-def themes_ouverts(reponses: dict) -> dict:
-    """{thème: "plus" ou "base"} pour les thèmes ouverts par les réponses."""
-    ouverts = {}
-    for i, (_, options, theme, ouvertures) in enumerate(QUESTIONS):
-        niveau = ouvertures[options.index(reponses[i])]
-        if niveau == "plus" or (niveau == "base" and theme not in ouverts):
-            ouverts[theme] = niveau
-    return ouverts
+def est_posee(i: int, reponses: dict) -> bool:
+    condition = QUESTIONS[i].get("condition")
+    return condition is None or condition(reponses)
+
+
+def suivante(i: int, reponses: dict) -> int:
+    j = i + 1
+    while j < len(QUESTIONS) and not est_posee(j, reponses):
+        j += 1
+    return j
+
+
+def precedente(i: int, reponses: dict) -> int:
+    j = i - 1
+    while j >= 0 and not est_posee(j, reponses):
+        j -= 1
+    return j
+
+
+def niveau_et_raison(q: dict, reponse):
+    """Renvoie (niveau, raison) pour une réponse donnée."""
+    if q.get("multiple"):
+        return q["regle"](reponse)
+    k = q["options"].index(reponse)
+    return q["ouvertures"][k], RAISONS[q["id"]][k]
+
+
+def themes_ouverts(reponses: dict):
+    """Renvoie ({thème: "plus" ou "base"}, {thème: [raisons]}) pour les thèmes ouverts."""
+    ouverts, raisons = {}, {}
+    for i, q in enumerate(QUESTIONS):
+        if q["id"] not in reponses or not est_posee(i, reponses):
+            continue
+        n, raison = niveau_et_raison(q, reponses[q["id"]])
+        if n is None:
+            continue
+        if n == "plus" or q["theme"] not in ouverts:
+            ouverts[q["theme"]] = n
+        if raison and raison not in raisons.setdefault(q["theme"], []):
+            raisons[q["theme"]].append(raison)
+    return ouverts, raisons
+
+
+def phrase_pourquoi(raisons: list) -> str:
+    """« Tu nous as dit que A, que B et que C. »"""
+    parties = [f"que {r}" for r in raisons]
+    if len(parties) > 1:
+        texte = ", ".join(parties[:-1]) + " et " + parties[-1]
+    else:
+        texte = parties[0]
+    return f"Tu nous as dit {texte}."
 
 
 def ordre_affichage(ouverts: dict) -> list:
     """Thèmes ouverts en "plus" d'abord, puis les autres, dans l'ordre des questions."""
-    ordre_questions = list(dict.fromkeys(theme for _, _, theme, _ in QUESTIONS))
+    ordre_questions = list(dict.fromkeys(q["theme"] for q in QUESTIONS))
     return sorted(ouverts, key=lambda t: (ouverts[t] != "plus", ordre_questions.index(t)))
+
+
+def en_texte(reponse) -> str:
+    if reponse is None:
+        return ""
+    return SEPARATEUR.join(reponse) if isinstance(reponse, list) else reponse
 
 
 def enregistrer(reponses: dict) -> None:
@@ -411,14 +650,17 @@ def enregistrer(reponses: dict) -> None:
     with open(RESPONSES_FILE, "a", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         if nouveau:
-            writer.writerow(["horodatage"] + [f"Q{i + 1}" for i in range(len(QUESTIONS))])
-        writer.writerow([datetime.now().isoformat(timespec="seconds")] + [reponses[i] for i in range(len(QUESTIONS))])
+            writer.writerow(["horodatage"] + [q["id"] for q in QUESTIONS])
+        ligne = [datetime.now().isoformat(timespec="seconds")]
+        for i, q in enumerate(QUESTIONS):
+            ligne.append(en_texte(reponses.get(q["id"])) if est_posee(i, reponses) else "")
+        writer.writerow(ligne)
 
 # =============================================================================
 # 5. ÉCRANS
 # =============================================================================
 if "etape" not in st.session_state:
-    st.session_state.etape = -1          # -1 = accueil
+    st.session_state.etape = -1          # -1 = accueil, len(QUESTIONS) = fin
     st.session_state.reponses = {}
     st.session_state.enregistre = False
 
@@ -427,9 +669,9 @@ def aller_a(etape: int) -> None:
     st.session_state.etape = etape
 
 
-def repondre(i: int, option: str) -> None:
-    st.session_state.reponses[i] = option
-    st.session_state.etape = i + 1
+def repondre(i: int, reponse) -> None:
+    st.session_state.reponses[QUESTIONS[i]["id"]] = reponse
+    st.session_state.etape = suivante(i, st.session_state.reponses)
 
 
 def recommencer() -> None:
@@ -441,7 +683,7 @@ def recommencer() -> None:
 def ecran_accueil() -> None:
     st.title("🍎 NutriEtudiant")
     st.write(
-        f"{len(QUESTIONS)} questions rapides sur tes habitudes alimentaires, une par écran (environ 5 minutes). "
+        "Une trentaine de questions rapides sur tes habitudes alimentaires, une par écran (environ 5 minutes). "
         "À la fin, tu reçois des conseils concrets et des liens adaptés à tes réponses."
     )
     st.write("C'est **anonyme** et il n'y a ni note ni bonne ou mauvaise réponse : réponds simplement ce qui te ressemble.")
@@ -449,14 +691,35 @@ def ecran_accueil() -> None:
 
 
 def ecran_question(i: int) -> None:
-    texte, options, _, _ = QUESTIONS[i]
-    st.progress(i / len(QUESTIONS))
-    st.caption(f"Question {i + 1} sur {len(QUESTIONS)}")
-    st.subheader(texte)
-    for option in options:
-        st.button(option, key=f"q{i}_{option}", on_click=repondre, args=(i, option), use_container_width=True)
+    q = QUESTIONS[i]
+    reponses = st.session_state.reponses
+    posees = [j for j in range(len(QUESTIONS)) if est_posee(j, reponses)]
+    position = posees.index(i)
+
+    st.progress(position / len(posees))
+    st.caption(f"Question {position + 1} sur {len(posees)}")
+    st.subheader(q["texte"])
+    if q.get("aide"):
+        st.caption(q["aide"])
+
+    if q.get("multiple"):
+        st.write("*Plusieurs réponses possibles.*")
+        deja = set(reponses.get(q["id"], []))
+        coches = [o for j, o in enumerate(q["options"])
+                  if st.checkbox(o, value=o in deja, key=f"{q['id']}_{j}")]
+        if st.button("Suivant →", type="primary", use_container_width=True, key=f"{q['id']}_suivant"):
+            if not coches:
+                st.warning("Coche au moins une réponse.")
+            else:
+                repondre(i, coches)
+                st.rerun()
+    else:
+        for option in q["options"]:
+            st.button(option, key=f"{q['id']}_{option}", on_click=repondre, args=(i, option),
+                      use_container_width=True)
+
     if i > 0:
-        st.button("← Question précédente", on_click=aller_a, args=(i - 1,))
+        st.button("← Question précédente", on_click=aller_a, args=(precedente(i, reponses),))
 
 
 def ecran_recommandations() -> None:
@@ -468,20 +731,23 @@ def ecran_recommandations() -> None:
     st.progress(1.0)
     st.title("💡 Tes recommandations")
 
-    ouverts = themes_ouverts(reponses)
+    ouverts, raisons = themes_ouverts(reponses)
     if not ouverts:
         st.write("Tes réponses suivent déjà les principaux repères. Pour aller plus loin :")
         ouverts = {"cuisine": "base"}
     else:
         st.write(
             "Voici des pistes sur les thèmes qui ressortent de tes réponses, "
-            "avec des conseils simples et des liens fiables pour aller plus loin."
+            "avec des conseils simples et des liens fiables pour aller plus loin. "
+            "Pour chaque thème, on t'explique pourquoi on te le propose."
         )
 
     for theme in ordre_affichage(ouverts):
         t = THEMES[theme]
         with st.container(border=True):
             st.subheader(t["titre"])
+            if raisons.get(theme):
+                st.info(f"💬 **Pourquoi ce thème ?** {phrase_pourquoi(raisons[theme])} {BUTS[theme]}")
             for c in t["conseils"]:
                 st.markdown(f"- {c}")
             liens = [l for l in t["liens"] if l[3] == "base" or ouverts[theme] == "plus"]
@@ -506,10 +772,14 @@ def espace_equipe() -> None:
         st.metric("Réponses reçues", len(lignes))
         with open(RESPONSES_FILE, "rb") as f:
             st.download_button("Télécharger les réponses (CSV)", f, file_name=RESPONSES_FILE)
-        for i, (texte, options, _, _) in enumerate(QUESTIONS):
-            compte = Counter(l[f"Q{i + 1}"] for l in lignes)
-            with st.expander(f"Q{i + 1}. {texte}"):
-                for o in options:
+        for q in QUESTIONS:
+            compte = Counter()
+            for l in lignes:
+                valeur = l.get(q["id"], "")
+                if valeur:
+                    compte.update(valeur.split(SEPARATEUR) if q.get("multiple") else [valeur])
+            with st.expander(f"{q['id']}. {q['texte']}"):
+                for o in q["options"]:
                     st.write(f"{o} : {compte.get(o, 0)}")
 
 
